@@ -208,6 +208,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
                 app.FilterRulesList;
                 app.AxesToolbar;
                 app.UITable;
+                app.LeftPanel;
                 app.RightPanel;
                 app.AxesPopup;
                 app.LeftPanelVisibilityButton;
@@ -226,6 +227,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
                     struct('appName', appName, 'dataTag', app.FilterByState.UserData.id, 'selector', 'input', 'dropDownBackgroundColor', struct('items', 'rgba(183, 49, 44, 0.75)', 'selectedItem', 'rgb(108, 4, 4)')), ...
                     struct('appName', appName, 'dataTag', app.AxesToolbar.UserData.id, 'styleImportant', struct('borderTopLeftRadius', '0', 'borderTopRightRadius', '0')), ...
                     struct('appName', appName, 'dataTag', app.UITable.UserData.id, 'tableMultiline', struct('status', true, 'verticalCenter', false), 'tableTextAlignment', {{struct('columnId', 3, 'textAlign', 'justify')}}), ...
+                    struct('appName', appName, 'dataTag', app.LeftPanel.UserData.id, 'style', struct('borderRadius', '5px')), ...
                     struct('appName', appName, 'dataTag', app.RightPanel.UserData.id, 'style', struct('border', '1px solid lightgray')), ...
                     ...
                     struct('appName', appName, 'dataTag', app.LeftPanelVisibilityButton.UserData.id, 'tooltip', struct('defaultPosition', 'top', 'textContent', 'Alterna visibilidade do painel')), ...
@@ -265,6 +267,8 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             if ~strcmp(app.mainApp.executionMode, 'webApp')
                 app.DockUndockButton.Enable = 1;
             end
+
+            app.LeftPanel.BorderColor = [0.8275 0.8275 0.8275];
 
             app.UITable.UserData.rfDataHubIdxs = [];
             app.UITable.UserData.selectedRow = [];
@@ -1208,6 +1212,20 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
 
         end
 
+        % Value changed function: AxesBasemap
+        function onAxesToolbarBasemapValueChanged(app, event)
+            
+            app.UIAxes1.Basemap = app.AxesBasemap.Value;
+            
+            switch app.AxesBasemap.Value
+                case {'darkwater', 'none'}
+                    app.UIAxes1.Grid = 'on';
+                otherwise
+                    app.UIAxes1.Grid = 'off';
+            end
+
+        end
+
         % Value changed function: FilterByDistance, FilterByFrequency, 
         % ...and 2 other components
         function onQuickFilterValueChanged(app, event)
@@ -1265,23 +1283,6 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             persistRFDataHubSettings(app)
             updateStateLocationItems(app, true)
             updateTable(app)
-
-        end
-
-        % Value changed function: AxesBasemap
-        function onConfigOthersParameterChanged(app, event)
-            
-            switch event.Source
-                case app.AxesBasemap
-                    app.UIAxes1.Basemap = app.AxesBasemap.Value;
-                    switch app.AxesBasemap.Value
-                        case {'darkwater', 'none'}
-                            app.UIAxes1.Grid = 'on';
-                        otherwise
-                            app.UIAxes1.Grid = 'off';
-                    end
-                    return
-            end
 
         end
 
@@ -1351,6 +1352,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             % Create LeftPanel
             app.LeftPanel = uipanel(app.Document);
             app.LeftPanel.AutoResizeChildren = 'off';
+            app.LeftPanel.BorderColor = [0.8275 0.8275 0.8275];
             app.LeftPanel.Layout.Row = [1 4];
             app.LeftPanel.Layout.Column = 1;
 
@@ -1544,7 +1546,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             % Create AxesBasemap
             app.AxesBasemap = uidropdown(app.AxesToolbar);
             app.AxesBasemap.Items = {'none', 'darkwater', 'streets-light', 'streets-dark', 'satellite', 'topographic', 'grayterrain'};
-            app.AxesBasemap.ValueChangedFcn = createCallbackFcn(app, @onConfigOthersParameterChanged, true);
+            app.AxesBasemap.ValueChangedFcn = createCallbackFcn(app, @onAxesToolbarBasemapValueChanged, true);
             app.AxesBasemap.FontSize = 11;
             app.AxesBasemap.FontColor = [0.129411764705882 0.129411764705882 0.129411764705882];
             app.AxesBasemap.BackgroundColor = [1 1 1];
