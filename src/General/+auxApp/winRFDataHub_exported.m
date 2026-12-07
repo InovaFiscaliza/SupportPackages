@@ -28,6 +28,8 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
         CacheUpdatedAtIcon         matlab.ui.control.Image
         FilterRulesList            matlab.ui.control.Label
         FilterAdvancedLink         matlab.ui.control.Hyperlink
+        FilterByStation            matlab.ui.control.NumericEditField
+        FilterByStationLabel       matlab.ui.control.Label
         FilterByDistance           matlab.ui.control.NumericEditField
         FilterByDistanceLabel      matlab.ui.control.Label
         FilterByFrequency          matlab.ui.control.NumericEditField
@@ -427,7 +429,44 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
 
         %-----------------------------------------------------------------%
         function hFields = getQuickFilterFields(app)
-            hFields = [app.FilterByState, app.FilterByLocation, app.FilterByFrequency, app.FilterByDistance];
+            hFields = [app.FilterByState, app.FilterByLocation, app.FilterByFrequency, app.FilterByDistance, app.FilterByStation];
+        end
+
+        %-----------------------------------------------------------------%
+        function applyQuickFilterValue(app, columnName, operator, value)
+            % Edição: a regra simples vigente (habilitada) é substituída pela
+            % nova ou, caso o campo tenha sido esvaziado, apenas excluída.
+            filterRules = app.rfDataHubTableFilterObj.filterRules;
+            ruleIdxs = findQuickFilterRules(app, columnName, operator);
+            ruleIdxs = ruleIdxs(filterRules.Enable(ruleIdxs));
+
+            if ~isempty(ruleIdxs)
+                if ~filterRules.Deletable(ruleIdxs(1))
+                    ui.Dialog(app.UIFigure, 'warning', 'O filtro vigente para este campo não pode ser editado.');
+                    updateQuickFilterFields(app)
+                    return
+                end
+                removeFilterRule(app.rfDataHubTableFilterObj, ruleIdxs(1))
+            end
+
+            if ~isempty(value)
+                filterRules = app.rfDataHubTableFilterObj.filterRules;
+                ruleIdxs = findQuickFilterRules(app, columnName, operator);
+                sameValueIdxs = ruleIdxs(cellfun(@(x) isequal(x{1}, value), filterRules.Values(ruleIdxs)));
+
+                if isempty(sameValueIdxs)
+                    addFilterRule(app.rfDataHubTableFilterObj, columnName, {operator}, {value}, 'E')
+                else
+                    % Já existe regra idêntica, porém desabilitada.
+                    enableArray = filterRules.Enable;
+                    enableArray(sameValueIdxs(1)) = true;
+                    toogleFilterRule(app.rfDataHubTableFilterObj, enableArray)
+                end
+            end
+
+            persistRFDataHubSettings(app)
+            updateStateLocationItems(app, true)
+            updateTable(app)
         end
 
         %-----------------------------------------------------------------%
@@ -1250,39 +1289,43 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
                 end
             end
 
-            % Edição: a regra simples vigente (habilitada) é substituída pela
-            % nova ou, caso o campo tenha sido esvaziado, apenas excluída.
-            filterRules = app.rfDataHubTableFilterObj.filterRules;
-            ruleIdxs = findQuickFilterRules(app, columnName, operator);
-            ruleIdxs = ruleIdxs(filterRules.Enable(ruleIdxs));
+            applyQuickFilterValue(app, columnName, operator, value)
 
-            if ~isempty(ruleIdxs)
-                if ~filterRules.Deletable(ruleIdxs(1))
-                    ui.Dialog(app.UIFigure, 'warning', 'O filtro vigente para este campo não pode ser editado.');
+        end
+
+        % Value changed function: FilterByStation
+        function onFilterByStationValueChanged(app, event)
+            
+            [columnName, operator] = parseQuickFilterTag(app, app.FilterByStation);
+            value = app.FilterByStation.Value;
+
+            % A base é sumarizada: o número de uma estação mesclada pode não
+            % constar em "Station", mas apenas no LOG da sumarização.
+            if ~isempty(value) && ~ismember(value, app.rfDataHub.Station)
+                representatives = model.RFDataHub.findMergedStationRepresentatives(app.rfDataHub, app.rfDataHubLOG, value);
+
+                if isempty(representatives)
+                    ui.Dialog(app.UIFigure, 'warning', sprintf('A estação nº %d não consta na base RF.DataHub.', value));
                     updateQuickFilterFields(app)
                     return
                 end
-                removeFilterRule(app.rfDataHubTableFilterObj, ruleIdxs(1))
-            end
 
-            if ~isempty(value)
-                filterRules = app.rfDataHubTableFilterObj.filterRules;
-                ruleIdxs = findQuickFilterRules(app, columnName, operator);
-                sameValueIdxs = ruleIdxs(cellfun(@(x) isequal(x{1}, value), filterRules.Values(ruleIdxs)));
+                msg = sprintf([ ...
+                    'A estação nº %d foi mesclada, na sumarização da base, com o(s) registro(s) ' ...
+                    'da(s) estação(ões) nº %s.\n\nDeseja aplicar o filtro com a estação nº %d?' ...
+                ], value, strjoin(string(representatives), ', '), representatives(1));
+                userSelection = ui.Dialog(app.UIFigure, 'uiconfirm', msg, {'Aplicar filtro', 'Cancelar'}, 1, 2);
 
-                if isempty(sameValueIdxs)
-                    addFilterRule(app.rfDataHubTableFilterObj, columnName, {operator}, {value}, 'E')
-                else
-                    % Já existe regra idêntica, porém desabilitada.
-                    enableArray = filterRules.Enable;
-                    enableArray(sameValueIdxs(1)) = true;
-                    toogleFilterRule(app.rfDataHubTableFilterObj, enableArray)
+                if ~strcmp(userSelection, 'Aplicar filtro')
+                    updateQuickFilterFields(app)
+                    return
                 end
+
+                value = representatives(1);
+                app.FilterByStation.Value = value;
             end
 
-            persistRFDataHubSettings(app)
-            updateStateLocationItems(app, true)
-            updateTable(app)
+            applyQuickFilterValue(app, columnName, operator, value)
 
         end
 
@@ -1352,14 +1395,13 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             % Create LeftPanel
             app.LeftPanel = uipanel(app.Document);
             app.LeftPanel.AutoResizeChildren = 'off';
-            app.LeftPanel.BorderColor = [0.8275 0.8275 0.8275];
             app.LeftPanel.Layout.Row = [1 4];
             app.LeftPanel.Layout.Column = 1;
 
             % Create LeftPanelGrid
             app.LeftPanelGrid = uigridlayout(app.LeftPanel);
             app.LeftPanelGrid.ColumnWidth = {22, 5, 73, 10, 100};
-            app.LeftPanelGrid.RowHeight = {92, 17, 22, 22, 22, 36, 22, 32, '1x', 17};
+            app.LeftPanelGrid.RowHeight = {92, 17, 22, 22, 22, 36, 22, 36, 22, '1x', 17};
             app.LeftPanelGrid.ColumnSpacing = 0;
             app.LeftPanelGrid.RowSpacing = 5;
             app.LeftPanelGrid.BackgroundColor = [1 1 1];
@@ -1462,6 +1504,27 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             app.FilterByDistance.Layout.Column = 5;
             app.FilterByDistance.Value = [];
 
+            % Create FilterByStationLabel
+            app.FilterByStationLabel = uilabel(app.LeftPanelGrid);
+            app.FilterByStationLabel.VerticalAlignment = 'bottom';
+            app.FilterByStationLabel.FontSize = 11;
+            app.FilterByStationLabel.Layout.Row = 8;
+            app.FilterByStationLabel.Layout.Column = [1 3];
+            app.FilterByStationLabel.Text = {'Estação:'; '(inclui mescladas)'};
+
+            % Create FilterByStation
+            app.FilterByStation = uieditfield(app.LeftPanelGrid, 'numeric');
+            app.FilterByStation.Limits = [0 Inf];
+            app.FilterByStation.RoundFractionalValues = 'on';
+            app.FilterByStation.ValueDisplayFormat = '%d';
+            app.FilterByStation.AllowEmpty = 'on';
+            app.FilterByStation.ValueChangedFcn = createCallbackFcn(app, @onFilterByStationValueChanged, true);
+            app.FilterByStation.Tag = 'Station,=';
+            app.FilterByStation.FontSize = 11;
+            app.FilterByStation.Layout.Row = 9;
+            app.FilterByStation.Layout.Column = [1 3];
+            app.FilterByStation.Value = [];
+
             % Create FilterAdvancedLink
             app.FilterAdvancedLink = uihyperlink(app.LeftPanelGrid);
             app.FilterAdvancedLink.HyperlinkClickedFcn = createCallbackFcn(app, @onFilterAdvancedLinkHyperlinkClicked, true);
@@ -1470,7 +1533,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             app.FilterAdvancedLink.FontSize = 11;
             app.FilterAdvancedLink.FontWeight = 'normal';
             app.FilterAdvancedLink.FontColor = [0.1529 0.4078 0.6471];
-            app.FilterAdvancedLink.Layout.Row = 8;
+            app.FilterAdvancedLink.Layout.Row = 9;
             app.FilterAdvancedLink.Layout.Column = 5;
             app.FilterAdvancedLink.Text = 'Mais filtros';
 
@@ -1479,7 +1542,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             app.FilterRulesList.VerticalAlignment = 'top';
             app.FilterRulesList.WordWrap = 'on';
             app.FilterRulesList.FontSize = 11;
-            app.FilterRulesList.Layout.Row = 9;
+            app.FilterRulesList.Layout.Row = 10;
             app.FilterRulesList.Layout.Column = [1 5];
             app.FilterRulesList.Interpreter = 'html';
             app.FilterRulesList.Text = '';
@@ -1488,7 +1551,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             app.CacheUpdatedAtIcon = uiimage(app.LeftPanelGrid);
             app.CacheUpdatedAtIcon.ScaleMethod = 'none';
             app.CacheUpdatedAtIcon.Enable = 'off';
-            app.CacheUpdatedAtIcon.Layout.Row = 10;
+            app.CacheUpdatedAtIcon.Layout.Row = 11;
             app.CacheUpdatedAtIcon.Layout.Column = 1;
             app.CacheUpdatedAtIcon.ImageSource = fullfile(pathToMLAPP, '+RFDataHub', 'icons', 'calendar.svg');
 
@@ -1496,7 +1559,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             app.CacheUpdatedAt = uilabel(app.LeftPanelGrid);
             app.CacheUpdatedAt.FontSize = 11;
             app.CacheUpdatedAt.FontColor = [0.502 0.502 0.502];
-            app.CacheUpdatedAt.Layout.Row = 10;
+            app.CacheUpdatedAt.Layout.Row = 11;
             app.CacheUpdatedAt.Layout.Column = [3 5];
             app.CacheUpdatedAt.Text = '';
 

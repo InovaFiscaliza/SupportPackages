@@ -140,7 +140,9 @@ classdef (Abstract) RFDataHub
             obj.Name      = categorical(regexprep(lower(obj.Name), '(\<\w)', '${upper($1)}'));
             obj.Fistel    = int64(str2double(obj.Fistel));
             obj.Service   = int16(str2double(obj.Service));
+            
             obj.Station   = int32(str2double(obj.Station));
+            obj.Station(obj.Station == 0) = -1;
 
             % Contorna erro da função inROI, que retorna como se todos os
             % pontos estivessem internos ao ROI, quando as coordenadas
@@ -350,6 +352,41 @@ classdef (Abstract) RFDataHub
             catch ME
                 msgError = ME.identifier;
             end
+        end
+
+        %-----------------------------------------------------------------%
+        function representativeStations = findMergedStationRepresentatives(obj, RFDataHubLog, station)
+            % Estações sumarizadas (mescladas) não constam na coluna "Station"
+            % da tabela, mas apenas no LOG da sumarização (coluna "#Estação"). 
+            % Retorna os números das estações que as representam na tabela.
+            pattern = "(?<=[\[\s])" + string(station) + "(?=[,\]])";
+            logIdxs = find(~cellfun(@isempty, regexp(RFDataHubLog, pattern)));
+
+            matchedLogIdxs = [];
+            for logIdx = logIdxs'
+                logInfo = model.RFDataHub.queryLog(RFDataHubLog, logIdx);
+
+                % jsondecode retorna struct (lista homogênea) ou cell de struct 
+                % (lista heterogênea); uniformiza para cell, indexado por "{}".
+                if isstruct(logInfo)
+                    logInfo = num2cell(logInfo);
+                elseif ~iscell(logInfo)
+                    continue
+                end
+
+                for ii = 1:numel(logInfo)
+                    entry = logInfo{ii};
+
+                    if isstruct(entry) && all(isfield(entry, {'Coluna', 'Original'})) && strcmp(entry.Coluna, '#Estação') && ~isempty(regexp(entry.Original, pattern, 'once'))
+                        matchedLogIdxs(end+1) = logIdx;
+                        break
+                    end
+                end
+            end
+
+            representativeStations = unique(obj.Station(ismember(obj.Log, matchedLogIdxs)));
+            representativeStations(representativeStations <= 0 | representativeStations == station) = [];
+            representativeStations = double(representativeStations);
         end
 
         %-----------------------------------------------------------------%
