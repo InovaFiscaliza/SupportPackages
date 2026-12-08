@@ -1395,6 +1395,7 @@ classdef winRFDataHub_exported < matlab.apps.AppBase
             % Create LeftPanel
             app.LeftPanel = uipanel(app.Document);
             app.LeftPanel.AutoResizeChildren = 'off';
+            app.LeftPanel.BorderColor = [0.8275 0.8275 0.8275];
             app.LeftPanel.Layout.Row = [1 4];
             app.LeftPanel.Layout.Column = 1;
 
