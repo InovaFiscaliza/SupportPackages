@@ -124,62 +124,9 @@ classdef ReceitaFederal < ws.WebServiceBase
             APIResponse = [];
             endPoint    = obj.url.(fileType);
 
-
-            if any(strcmp(fileType, {'EFDI', 'EFDC'}))
-                % consultar_situacao_efdc(CNPJ, file_id) | consultar_situacao_efdi(CNPJ, IE, file_id)
-                % varargin = {CNPJ, IE, file_id}; para EFDC, varargin{2} é ignorado.
-                isEFDI = strcmp(fileType, 'EFDI');
-
-                CNPJ = '';
-                IE = '';
-                file_id = '';
-
-                if numel(varargin) >= 3
-                    CNPJ = char(string(varargin{1}));
-                    if isEFDI
-                        IE = char(string(varargin{2}));
-                    end
-                    file_id = char(string(varargin{3}));
-
-                elseif ~isempty(varargin)
-                    sourceObj = varargin{1};
-
-                    if (isstruct(sourceObj) && isfield(sourceObj, 'CompanyInfo')) || (isobject(sourceObj) && isprop(sourceObj, 'CompanyInfo'))
-                        companyInfo = sourceObj.CompanyInfo;
-                        if ~isempty(companyInfo)
-                            companyInfo = companyInfo(end);
-                            if isfield(companyInfo, 'CNPJ')
-                                CNPJ = char(string(companyInfo.CNPJ));
-                            end
-                            if isEFDI && isfield(companyInfo, 'IE')
-                                IE = char(string(companyInfo.IE));
-                            end
-                        end
-                    end
-
-                    if (isstruct(sourceObj) && isfield(sourceObj, 'Hash')) || (isobject(sourceObj) && isprop(sourceObj, 'Hash'))
-                        file_id = char(string(sourceObj.Hash));
-                    end
-                end
-
-                CNPJ = strtrim(CNPJ);
-                IE = strtrim(IE);
-                file_id = strtrim(file_id);
-
-                if isempty(CNPJ)
-                    error(['ReceitaFederal:' fileType ':MissingCNPJ'], 'Não foi possível obter o CNPJ para consulta %s.', fileType);
-                end
-                if isEFDI && isempty(IE)
-                    error('ReceitaFederal:EFDI:MissingIE', 'Não foi possível obter a IE para consulta EFDI.');
-                end
-                if isempty(file_id)
-                    error(['ReceitaFederal:' fileType ':MissingHash'], 'Não foi possível obter a identificação do arquivo (hash) para consulta %s.', fileType);
-                end
-            end
-
             switch fileType
                 case 'ECD'
-                    Hash = varargin{1};
+                    hash = parseVarargin(obj, fileType, varargin{:});
 
                     header = { ...
                         'Content-Type',  'text/xml; charset=utf-8', ...
@@ -200,7 +147,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                                     '<ns1:versaoPVA xsi:type="xsd:string"></ns1:versaoPVA>' ...
                                 '</ns1:SituacaoEscrituracao>' ...
                             '</soapenv:Body>' ...
-                        '</soapenv:Envelope>'], Hash);
+                        '</soapenv:Envelope>'], hash);
 
                     response = ws.WebServiceBase.request(endPoint, 'POST', header, body);
     
@@ -209,7 +156,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                             APIResponse = parseResponse(obj, response.Body.char);
 
                             idxCache = height(obj.cacheMapping)+1;
-                            obj.cacheMapping(idxCache, :) = {fileType, Hash, jsonencode(APIResponse), datestr(now)};
+                            obj.cacheMapping(idxCache, :) = {fileType, hash, jsonencode(APIResponse), datestr(now)};
 
                             if ~isfolder(obj.cacheFolder)
                                 mkdir(obj.cacheFolder)
@@ -221,8 +168,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                     end
 
                 case 'EFDC'
-                    % Migrar Python>>MATLAB
-                    % consultar_situacao_efdc(CNPJ, file_id)
+                    [cnpj, fileId] = parseVarargin(obj, fileType, varargin{:});
 
                     header = { ...
                         'Content-Type',  'text/xml; charset=utf-8', ...
@@ -243,7 +189,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                                     '<identificacaoArquivo>%s</identificacaoArquivo>' ...
                                 '</consultarSituacaoEscrituracao>' ...
                             '</soap:Body>' ...
-                        '</soap:Envelope>'], CNPJ, file_id);
+                        '</soap:Envelope>'], cnpj, fileId);
 
                     response = ws.WebServiceBase.request(endPoint, 'POST', header, body);
 
@@ -256,8 +202,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                     end
 
                 case 'EFDI'
-                    % Migrar Python>>MATLAB
-                    % consultar_situacao_efdi(CNPJ, IE, file_id)
+                    [cnpj, ie, fileId] = parseVarargin(obj, fileType, varargin{:});
 
                     header = { ...
                         'Content-Type',  'text/xml; charset=utf-8', ...
@@ -279,7 +224,7 @@ classdef ReceitaFederal < ws.WebServiceBase
                                     '<identificacaoArquivo>%s</identificacaoArquivo>' ...
                                 '</consultarSituacaoEscrituracao>' ...
                             '</soap12:Body>' ...
-                        '</soap12:Envelope>'], CNPJ, IE, file_id);
+                        '</soap12:Envelope>'], cnpj, ie, fileId);
 
                     response = ws.WebServiceBase.request(endPoint, 'POST', header, body);
 
@@ -291,6 +236,39 @@ classdef ReceitaFederal < ws.WebServiceBase
                             error(response.StatusCode)
                     end
             end
+        end
+
+        %-----------------------------------------------------------------%
+        function varargout = parseVarargin(~, fileType, varargin)
+            varargout = {};
+
+            switch fileType
+                case 'ECD'
+                    hash = varargin{1};
+                    varargout = {hash};
+
+                case 'EFDC'
+                    cnpj = strtrim(char(string(varargin{1})));
+                    fileId = strtrim(char(string(varargin{3})));
+                    varargout = {cnpj, fileId};
+
+                case 'EFDI'
+                    cnpj = strtrim(char(string(varargin{1})));
+                    ie = strtrim(char(string(varargin{2})));
+                    fileId = strtrim(char(string(varargin{3})));
+                    varargout = {cnpj, ie, fileId};
+            end
+
+            if ~strcmp(fileType, 'ECD') && isempty(varargout{1})
+                error(['ReceitaFederal:' fileType ':MissingCNPJ'], 'Não foi possível obter o CNPJ para consulta %s.', fileType);
+            end
+            if strcmp(fileType, 'EFDI') && isempty(varargout{2})
+                error('ReceitaFederal:EFDI:MissingIE', 'Não foi possível obter a IE para consulta EFDI.');
+            end
+            if ~strcmp(fileType, 'ECD') && isempty(varargout{end})
+                error(['ReceitaFederal:' fileType ':MissingHash'], 'Não foi possível obter a identificação do arquivo (hash) para consulta %s.', fileType);
+            end
+
         end
 
         %-----------------------------------------------------------------%
