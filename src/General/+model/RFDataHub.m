@@ -302,14 +302,20 @@ classdef (Abstract) RFDataHub
                 % LOG da sumarização.
                 if isempty(idx)
                     global RFDataHubLog
-    
-                    pattern = "(?<=[\[,\s])" + string(stationID) + "(?=[,\]\s])";
-                    idx = find(~cellfun(@isempty, regexp(RFDataHubLog, pattern)), 1);    
+
+                    [representatives, idx] = model.RFDataHub.findMergedStationRepresentatives(obj, RFDataHubLog, str2double(stationID));
+                    if numel(representatives) > 1
+                        error([ ...
+                            'A estação nº %s foi mesclada, na sumarização da base, com o(s) registro(s) ' ...
+                            'da(s) estação(ões) nº %s.\n\nMaiores informações podem ser obtidas no módulo ' ...
+                            'de consulta ao RF.DataHub.' ...
+                        ], stationID, strjoin(string(representatives), ', '));
+                    end
                 end
             end
             
             if isempty(idx)
-                error('Estação não consta na base <i>offline</i>. Favor confirmar que foi digitado o número corretamente.')
+                error('Estação não consta na base <i>offline</i> do RF.DataHub. Favor confirmar que foi digitado o número corretamente.')
             end
             
             lat = obj.Latitude(idx(1));
@@ -355,10 +361,11 @@ classdef (Abstract) RFDataHub
         end
 
         %-----------------------------------------------------------------%
-        function representativeStations = findMergedStationRepresentatives(obj, RFDataHubLog, station)
+        function [representativeStations, idx] = findMergedStationRepresentatives(obj, RFDataHubLog, station)
             % Estações sumarizadas (mescladas) não constam na coluna "Station"
             % da tabela, mas apenas no LOG da sumarização (coluna "#Estação"). 
-            % Retorna os números das estações que as representam na tabela.
+            % Retorna os números e os índices das linhas correspondentes aos
+            % logs que identificam essas estações na tabela informada.
             pattern = "(?<=[\[\s])" + string(station) + "(?=[,\]])";
             logIdxs = find(~cellfun(@isempty, regexp(RFDataHubLog, pattern)));
 
@@ -384,9 +391,8 @@ classdef (Abstract) RFDataHub
                 end
             end
 
-            representativeStations = unique(obj.Station(ismember(obj.Log, matchedLogIdxs)));
-            representativeStations(representativeStations <= 0 | representativeStations == station) = [];
-            representativeStations = double(representativeStations);
+            idx = find(ismember(obj.Log, matchedLogIdxs) & obj.Station > 0 & obj.Station ~= station);
+            representativeStations = double(unique(obj.Station(idx)));
         end
 
         %-----------------------------------------------------------------%
